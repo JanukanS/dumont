@@ -27,9 +27,60 @@ To try it without installing:
 uvx --from git+https://github.com/JanukanS/dumont dumont <servername>
 ```
 
+## Quick start with Claude Code
+
+1. Install Dumont and create a server folder with a hello-world tool:
+
+   ```sh
+   uv tool install git+https://github.com/JanukanS/dumont
+   dumont init greeter
+   ```
+
+   This creates `greeter/hello.py`:
+
+   ```python
+   def hello(name: str = "world") -> str:
+       """Say hello to someone."""
+       return f"Hello, {name}!"
+   ```
+
+2. Register it with Claude Code. Use an absolute path, since Claude Code may start
+   the server from a different directory:
+
+   ```sh
+   claude mcp add greeter -- dumont "$PWD/greeter"
+   ```
+
+3. Start `claude` and check that the server is connected with `/mcp`. Then ask:
+
+   > Use the hello tool to greet Ada.
+
+   Claude calls `hello` and gets back `Hello, Ada!`.
+
+4. Leave Claude Code running and add a tool by editing `greeter/hello.py`:
+
+   ```python
+   def shout(text: str) -> str:
+       """Return the text in upper case."""
+       return text.upper()
+   ```
+
+   Save the file. Dumont reloads and tells Claude Code that the tool list changed,
+   so you can ask straight away:
+
+   > Use the shout tool on "dumont works".
+
+To remove the server later, run `claude mcp remove greeter`.
+
 ## Use
 
-Create a folder named after your server and put Python files in it:
+```sh
+dumont init <servername>   # create <servername>/ with a hello-world tool
+dumont <servername>        # serve it (short for `dumont run <servername>`)
+```
+
+`<servername>` is both the server's name and the folder holding its code. Put any
+number of Python files in the folder:
 
 ```
 weather/
@@ -47,18 +98,7 @@ def _round(x):  # leading underscore: not a tool
     return round(x, 1)
 ```
 
-Run it:
-
-```sh
-dumont weather
-```
-
-`weather` is both the server's name and the folder holding its code. The server speaks
-MCP over stdio, so register it with your MCP client as a command. For Claude Code:
-
-```sh
-claude mcp add weather -- dumont /absolute/path/to/weather
-```
+The server speaks MCP over stdio, so any MCP client can launch it as a command.
 
 Notes:
 
@@ -70,6 +110,7 @@ Notes:
   stderr and that file's previous tools stay available until it loads again.
 - If two files define a function with the same name, the first file in path order wins
   and the duplicate is logged.
+- To serve a folder that is itself named `init` or `run`, use `dumont run init`.
 
 ## Use as a library
 
