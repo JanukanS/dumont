@@ -1,0 +1,25 @@
+[project]
+name = "dumont"
+version = "0.1.0"
+description = "Prototype MCP servers whose tools hot-reload from a folder of Python files"
+readme = "README.md"
+authors = [
+    { name = "JanukanS", email = "sivajeya@ualberta.ca" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "mcp>=2.3.0",
+    "watchfiles>=1.3.0",
+]
+
+[project.scripts]
+dumont = "dumont.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
