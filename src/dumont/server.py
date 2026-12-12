@@ -33,22 +33,33 @@ def _is_source_file(path: Path, root: Path) -> bool:
     return not any(p.startswith(".") or p in _SKIP_DIRS for p in parts)
 
 
+TOOL_PREFIX = "tool_"
+"""Functions whose names start with this prefix become tools."""
+
+
 def discover_functions(module: ModuleType) -> dict[str, Callable[..., Any]]:
-    """Public functions defined in ``module`` itself (imports are ignored)."""
+    """Tool functions defined in ``module`` itself, keyed by tool name.
+
+    A tool function's name starts with ``tool_``; the tool is named without the
+    prefix, so ``tool_hello`` becomes the tool ``hello``. Functions the module
+    imports from elsewhere are ignored.
+    """
     return {
-        name: obj
+        name.removeprefix(TOOL_PREFIX): obj
         for name, obj in vars(module).items()
-        if not name.startswith("_")
+        if name.startswith(TOOL_PREFIX)
+        and len(name) > len(TOOL_PREFIX)
         and inspect.isfunction(obj)
         and obj.__module__ == module.__name__
     }
 
 
 class Dumont(MCPServer):
-    """An MCP server whose tools are the public functions in a source folder.
+    """An MCP server whose tools are the ``tool_`` functions in a source folder.
 
     Every ``.py`` file under ``source_dir`` is imported, and each function it
-    defines whose name does not start with an underscore becomes a tool. While
+    defines whose name starts with ``tool_`` becomes a tool, named without the
+    prefix (``tool_hello`` becomes ``hello``). While
     the server runs, the folder is watched and the tools are rebuilt whenever a
     file is added, edited or removed; connected clients are told the tool list
     changed.

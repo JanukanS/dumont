@@ -1,9 +1,10 @@
 # Dumont: The Prototyping MCP Server
 
 Dumont turns a folder of Python files into an [MCP](https://modelcontextprotocol.io) server.
-Every public function (one whose name does not start with `_`) defined in any `.py` file
-in the folder becomes a tool. Edit, add or delete files while the server runs and the
-tools update immediately: connected clients are told that the tool list changed.
+Every function whose name starts with `tool_` in any `.py` file in the folder becomes a
+tool, named without the prefix (`tool_hello` becomes the tool `hello`). Edit, add or
+delete files while the server runs and the tools update immediately: connected clients
+are told that the tool list changed.
 
 ## Install
 
@@ -39,7 +40,7 @@ uvx --from git+https://github.com/JanukanS/dumont dumont <servername>
    This creates `greeter/hello.py`:
 
    ```python
-   def hello(name: str = "world") -> str:
+   def tool_hello(name: str = "world") -> str:
        """Say hello to someone."""
        return f"Hello, {name}!"
    ```
@@ -60,7 +61,7 @@ uvx --from git+https://github.com/JanukanS/dumont dumont <servername>
 4. Leave Claude Code running and add a tool by editing `greeter/hello.py`:
 
    ```python
-   def shout(text: str) -> str:
+   def tool_shout(text: str) -> str:
        """Return the text in upper case."""
        return text.upper()
    ```
@@ -90,11 +91,11 @@ weather/
 
 ```python
 # weather/units.py
-def c_to_f(celsius: float) -> float:
+def tool_c_to_f(celsius: float) -> float:   # the tool "c_to_f"
     """Convert Celsius to Fahrenheit."""
-    return celsius * 9 / 5 + 32
+    return round_1(celsius * 9 / 5 + 32)
 
-def _round(x):  # leading underscore: not a tool
+def round_1(x: float) -> float:              # no tool_ prefix: not a tool
     return round(x, 1)
 ```
 
@@ -108,8 +109,8 @@ Notes:
 - Files can import each other (`import units`), since the folder is on `sys.path`.
 - If a file fails to import (say, mid-edit with a syntax error), the error is logged to
   stderr and that file's previous tools stay available until it loads again.
-- If two files define a function with the same name, the first file in path order wins
-  and the duplicate is logged.
+- If two files define the same tool, the first file in path order wins and the duplicate
+  is logged.
 - To serve a folder that is itself named `init` or `run`, use `dumont run init`.
 
 ## Use as a library

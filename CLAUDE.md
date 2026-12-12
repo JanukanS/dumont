@@ -11,7 +11,7 @@ The CLI will be implemented with the foillowing interface:
 '''dumont <servername>'''
 Where <servername> serves as both the name of the MCP server and the name of folder containing source code.
 
-WIthin the folder, any python file will be scanned for functions that do not start with an underscore. Each function that passes the criteria will become a part of the mcp server. The dumont application will watch for file changes within <servername> to update or add tools. 
+WIthin the folder, any python file will be scanned for functions that begin with "tool_". Each function that passes the criteria will become a part of the mcp server. The dumont application will watch for file changes within <servername> to update or add tools. 
 
 ## Distribution
 - Users will have to install dumont as either a tool or library from github using uv

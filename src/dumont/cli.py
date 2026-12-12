@@ -15,12 +15,13 @@ import click
 HELLO_TEMPLATE = '''\
 """Tools for the {name} MCP server.
 
-Every function here whose name doesn't start with "_" is a tool. Edit this
-file while `dumont {name}` is running and the tools update immediately.
+Every function here whose name starts with "tool_" is a tool, named without
+the prefix: tool_hello becomes the tool "hello". Edit this file while
+`dumont {name}` is running and the tools update immediately.
 """
 
 
-def hello(name: str = "world") -> str:
+def tool_hello(name: str = "world") -> str:
     """Say hello to someone."""
     return f"Hello, {{name}}!"
 '''
@@ -50,7 +51,7 @@ def main() -> None:
 def run(servername: Path) -> None:
     """Serve the folder SERVERNAME as an MCP server over stdio.
 
-    Every public function in its Python files becomes a tool, and the tools
+    Every function named tool_* in its Python files becomes a tool, and the tools
     reload whenever a file changes.
     """
     if not servername.is_dir():
