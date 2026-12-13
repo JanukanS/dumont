@@ -1,29 +1,31 @@
 ---
 name: develop-mcp
-description: Add, change or remove tools on the $server_name MCP server by editing its Python source files. Use when asked to give this server a new tool, fix or change one of its tools, or remove one.
+description: Add, change or remove tools and prompts on the $server_name MCP server by editing its Python source files. Use when asked to give this server a new tool or prompt, fix or change one, or remove one.
 ---
 
 # Developing the "$server_name" MCP server
 
-"$server_name" is a [Dumont](https://github.com/JanukanS/dumont) server. Its tools are
-plain Python functions in the folder:
+"$server_name" is a [Dumont](https://github.com/JanukanS/dumont) server. Its tools and
+prompts are plain Python functions in the folder:
 
     $source_dir
 
 Dumont watches that folder. When a `.py` file in it is saved, added or deleted, the
-server reloads its tools and tells the client that the tool list changed. **Do not
+server reloads its tools and prompts and tells the client that the lists changed. **Do not
 restart the server**: edit the files and the change is live within a second.
 
-## How tools are found
+## How tools and prompts are found
 
 - Every `.py` file in the folder is imported, including files in sub-folders.
   Hidden folders (starting with `.`) and `__pycache__` are skipped.
 - Every function **defined** in a file whose name starts with `tool_` becomes a tool,
   named without the prefix: `tool_add` becomes the tool `add`.
-- Functions without the prefix are ordinary helpers and are not exposed.
-- Functions a file imports from elsewhere are not tools, even if their names start
-  with `tool_`.
-- `async def` functions work as tools too.
+- Every function **defined** in a file whose name starts with `prompt_` becomes a
+  prompt, named without the prefix: `prompt_review` becomes the prompt `review`.
+- Functions without either prefix are ordinary helpers and are not exposed.
+- Functions a file imports from elsewhere are not exposed, even if their names start
+  with `tool_` or `prompt_`.
+- `async def` functions work too.
 
 ## Writing a tool
 
@@ -44,7 +46,25 @@ def tool_c_to_f(celsius: float) -> float:
 - To fail, raise an exception with a clear message; the client receives it as a tool
   error.
 
-## Changing tools
+## Writing a prompt
+
+A prompt is a reusable message template that the client can offer its user, for
+example as a slash command. Its parameters become the prompt's arguments and its
+docstring becomes the prompt's description, so document what the prompt is for. It
+returns the message text:
+
+```python
+def prompt_review(code: str, focus: str = "bugs") -> str:
+    """Ask for a code review that concentrates on one concern."""
+    return f"Review the following code, concentrating on {focus}:\n\n{code}"
+```
+
+- Parameters without defaults are required arguments; the rest are optional.
+- Prompt arguments arrive as strings, so prefer `str` parameters.
+- Return a string for a single user message. A list of strings sends several
+  messages.
+
+## Changing tools and prompts
 
 - **Add a tool**: define a new `tool_` function in an existing file, or create a new
   `.py` file in the folder.
@@ -52,16 +72,19 @@ def tool_c_to_f(celsius: float) -> float:
 - **Rename a tool**: rename the function; the old name disappears.
 - **Remove a tool**: delete the function, rename it without the `tool_` prefix, or
   delete its file.
+- Prompts work the same way with the `prompt_` prefix.
 
 Group related tools in the same file and keep shared helpers in a module the others
 import. The folder is on `sys.path`, so `import units` loads `units.py` from it.
 
 ## Rules and pitfalls
 
-- Tool names must be unique. If two files define the same tool, the first file in
-  path order wins and the duplicate is ignored (and logged).
+- Tool names must be unique, and so must prompt names; a tool and a prompt may share
+  a name. If two files define the same tool or prompt, the first file in path order
+  wins and the duplicate is ignored (and logged).
 - If a file fails to import, for example because of a syntax error, its error is
-  logged to the server's stderr and the tools it last loaded stay available. Check
+  logged to the server's stderr and the tools and prompts it last loaded stay
+  available. Check
   your edit: a broken file keeps serving its **old** code.
 - Code at the top level of a file runs on every reload. Keep it cheap and free of
   side effects; do work inside the tool functions.
@@ -71,6 +94,7 @@ import. The folder is on `sys.path`, so `import units` loads `units.py` from it.
 
 ## Checking your change
 
-After saving, list the server's tools again: the new or changed tool should appear
-with the description from its docstring. Then call it with a typical input. If it is
-missing, look for an import error, a missing `tool_` prefix, or a duplicate name.
+After saving, list the server's tools or prompts again: the new or changed one should
+appear with the description from its docstring. Then call the tool, or get the prompt,
+with a typical input. If it is missing, look for an import error, a missing prefix, or
+a duplicate name.
