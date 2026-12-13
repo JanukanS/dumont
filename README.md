@@ -168,12 +168,15 @@ reach the test environment.
 Inside the test environment:
 
 ```sh
-just init greeter   # create greeter/ and register it in this folder's .mcp.json
+just init greeter   # create greeter/ and add it to this folder's mcp.json
+just claude         # start Claude Code with the servers in mcp.json
 just update         # pull the latest commits of the branch, after you commit
 ```
 
-`just init` registers the server at project scope with absolute paths, so run `claude`
-in the test environment and approve the server when asked.
+`just init` records each server in `mcp.json` with absolute paths. `just claude` runs
+`claude --mcp-config mcp.json`, so the servers load for that session only and nothing
+is added to your Claude Code configuration. Any extra arguments are passed on to
+`claude`, for example `just claude --strict-mcp-config` to load only these servers.
 
 ### Documentation
 

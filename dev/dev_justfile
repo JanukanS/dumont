@@ -1,9 +1,31 @@
+set positional-arguments
+
+# List available recipes
+default:
+    @just --list
+
 # Pull the latest commits of dumont from the branch recorded in pyproject.toml
 update:
     uv lock --upgrade-package dumont
     uv sync
 
-# Create the folder NAME with a starter dumont MCP server and register it in this project's .mcp.json
+# Create the folder NAME with a starter dumont MCP server and add it to mcp.json
 init NAME:
-    uv run dumont init {{NAME}}
-    claude mcp add --scope project {{NAME}} -- uv run --directory "{{justfile_directory()}}" dumont "{{justfile_directory()}}/{{NAME}}"
+    #!/usr/bin/env python3
+    import json, pathlib, subprocess
+    root = pathlib.Path("{{justfile_directory()}}")
+    subprocess.run(["uv", "run", "dumont", "init", "{{NAME}}"], cwd=root, check=True)
+    config_path = root / "mcp.json"
+    config = json.loads(config_path.read_text()) if config_path.exists() else {"mcpServers": {}}
+    config.setdefault("mcpServers", {})["{{NAME}}"] = {
+        "type": "stdio",
+        "command": "uv",
+        "args": ["run", "--directory", str(root), "dumont", str(root / "{{NAME}}")],
+    }
+    config_path.write_text(json.dumps(config, indent=2) + "\n")
+    print(f"Added {{NAME}} to {config_path}")
+
+# Start Claude Code with the MCP servers listed in mcp.json (extra ARGS go to claude)
+claude *ARGS:
+    @test -f mcp.json || { echo "error: no mcp.json; create a server with 'just init NAME' first" >&2; exit 1; }
+    claude --mcp-config mcp.json "$@"

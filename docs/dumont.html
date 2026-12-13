@@ -274,13 +274,16 @@ reach the test environment.</p>
 <p>Inside the test environment:</p>
 
 <div class="pdoc-code codehilite">
-<pre><span></span><code>just<span class="w"> </span>init<span class="w"> </span>greeter<span class="w">   </span><span class="c1"># create greeter/ and register it in this folder's .mcp.json</span>
+<pre><span></span><code>just<span class="w"> </span>init<span class="w"> </span>greeter<span class="w">   </span><span class="c1"># create greeter/ and add it to this folder's mcp.json</span>
+just<span class="w"> </span>claude<span class="w">         </span><span class="c1"># start Claude Code with the servers in mcp.json</span>
 just<span class="w"> </span>update<span class="w">         </span><span class="c1"># pull the latest commits of the branch, after you commit</span>
 </code></pre>
 </div>
 
-<p><code>just init</code> registers the server at project scope with absolute paths, so run <code>claude</code>
-in the test environment and approve the server when asked.</p>
+<p><code>just init</code> records each server in <code>mcp.json</code> with absolute paths. <code>just claude</code> runs
+<code>claude --mcp-config mcp.json</code>, so the servers load for that session only and nothing
+is added to your Claude Code configuration. Any extra arguments are passed on to
+<code>claude</code>, for example <code>just claude --strict-mcp-config</code> to load only these servers.</p>
 
 <h3 id="documentation">Documentation</h3>
 
