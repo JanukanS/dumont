@@ -130,6 +130,13 @@ The skill is served with the draft MCP
 - Clients that support the extension also find it through `skills/list` and
   `skills/get`.
 
+To serve the tools without the skill, for example once the server is finished, set
+the environment variable `DUMONT_DEV=0`:
+
+```sh
+DUMONT_DEV=0 dumont greeter
+```
+
 ## Use as a library
 
 ```python

@@ -26,7 +26,8 @@ async def call(client: Client, method: str, params: dict[str, Any]) -> dict[str,
 
 
 @pytest.fixture
-def server(tmp_path):
+def server(tmp_path, monkeypatch):
+    monkeypatch.delenv("DUMONT_DEV", raising=False)
     src = tmp_path / "greeter"
     src.mkdir()
     return Dumont(src)
@@ -65,6 +66,23 @@ def test_develop_mcp_skill_over_mcp(server):
             assert err.value.error.code == -32602
 
     anyio.run(main)
+
+
+@pytest.mark.parametrize(("value", "served"), [(None, True), ("1", True), ("", True), ("0", False)])
+def test_dumont_dev_controls_the_skill(tmp_path, monkeypatch, value, served):
+    if value is None:
+        monkeypatch.delenv("DUMONT_DEV", raising=False)
+    else:
+        monkeypatch.setenv("DUMONT_DEV", value)
+    server = Dumont(tmp_path)
+
+    async def main():
+        async with Client(server) as client:
+            extensions = client.server_capabilities.extensions or {}
+            uris = [r.uri for r in (await client.list_resources()).resources]
+            return SKILLS_EXTENSION in extensions, SKILL_URI in uris
+
+    assert anyio.run(main) == (served, served)
 
 
 def test_frontmatter_parsing():
