@@ -65,6 +65,42 @@ def discover_functions(module: ModuleType, prefix: str = TOOL_PREFIX) -> Functio
     }
 
 
+TOOLBOX_SUFFIX = "Toolbox"
+"""Classes whose names end with this suffix are instantiated and their methods exposed."""
+
+
+def discover_toolboxes(module: ModuleType) -> list[type]:
+    """Toolbox classes defined in ``module`` itself.
+
+    A toolbox class's name ends with ``Toolbox`` (``WeatherToolbox``). Classes the
+    module imports from elsewhere, and abstract classes, are ignored.
+    """
+    return [
+        obj
+        for name, obj in vars(module).items()
+        if name.endswith(TOOLBOX_SUFFIX)
+        and len(name) > len(TOOLBOX_SUFFIX)
+        and inspect.isclass(obj)
+        and obj.__module__ == module.__name__
+        and not inspect.isabstract(obj)
+    ]
+
+
+def discover_methods(toolbox: object, prefix: str = TOOL_PREFIX) -> Functions:
+    """Methods of the instance ``toolbox`` whose names start with ``prefix``.
+
+    They are keyed by their name without the prefix, like `discover_functions`.
+    Inherited methods count, as do static and class methods.
+    """
+    found: Functions = {}
+    for name in dir(type(toolbox)):
+        if name.startswith(prefix) and len(name) > len(prefix):
+            attr = getattr(toolbox, name)
+            if inspect.ismethod(attr) or inspect.isfunction(attr):
+                found[name.removeprefix(prefix)] = attr
+    return found
+
+
 DEV_ENV_VAR = "DUMONT_DEV"
 """Set this environment variable to ``0`` to stop serving the ``develop-mcp`` skill."""
 
@@ -81,7 +117,10 @@ class Dumont(MCPServer):
     defines whose name starts with ``tool_`` becomes a tool, and each one whose
     name starts with ``prompt_`` becomes a prompt, named without the prefix
     (``tool_hello`` becomes the tool ``hello``, ``prompt_review`` the prompt
-    ``review``). A prompt's description is its function's docstring. While the
+    ``review``). A prompt's description is its function's docstring. Each class
+    it defines whose name ends with ``Toolbox`` is instantiated with no
+    arguments, and its ``tool_`` and ``prompt_`` methods are exposed the same
+    way, sharing the instance until the next reload. While the
     server runs, the folder is watched and the tools and prompts are rebuilt
     whenever a file is added, edited or removed; connected clients are told
     the lists changed.
@@ -139,7 +178,33 @@ class Dumont(MCPServer):
         except BaseException:
             sys.modules.pop(mod_name, None)
             raise
-        return {kind: discover_functions(module, prefix) for kind, prefix in _KINDS.items()}
+        return self._collect(module, path)
+
+    def _collect(self, module: ModuleType, path: Path) -> dict[str, Functions]:
+        """The module's tool and prompt functions plus those of its toolboxes.
+
+        Each toolbox class is instantiated with no arguments; if that raises,
+        the file counts as failed to load.
+        """
+        sources: list[tuple[str, Callable[[str], Functions]]] = [
+            ("", lambda prefix: discover_functions(module, prefix))
+        ]
+        for cls in discover_toolboxes(module):
+            toolbox = cls()
+            sources.append((f"{cls.__name__}.", lambda prefix, tb=toolbox: discover_methods(tb, prefix)))
+
+        rel = path.relative_to(self.source_dir)
+        collected: dict[str, Functions] = {}
+        for kind, prefix in _KINDS.items():
+            funcs: Functions = {}
+            for owner, discover in sources:
+                for name, fn in discover(prefix).items():
+                    if name in funcs:
+                        logger.warning("Duplicate %s %r (%s%s%s) in %s ignored", kind, name, owner, prefix, name, rel)
+                        continue
+                    funcs[name] = fn
+            collected[kind] = funcs
+        return collected
 
     def reload(self) -> None:
         """Re-scan the source folder and replace the tools and prompts."""

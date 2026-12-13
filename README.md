@@ -112,6 +112,27 @@ def prompt_trip_weather(city: str, days: int = 3) -> str:   # the prompt "trip_w
     return f"Check the {days}-day forecast for {city} and suggest what to pack."
 ```
 
+Tools and prompts that share state can live in a toolbox: a class whose name ends with
+`Toolbox`. Dumont creates one instance of each toolbox class, with no arguments, and its
+`tool_` and `prompt_` methods become tools and prompts just like functions do. All the
+methods use the same instance, so they can share data through `self`:
+
+```python
+# weather/favourites.py
+class FavouritesToolbox:
+    def __init__(self):
+        self.cities: list[str] = []
+
+    def tool_add_city(self, city: str) -> list[str]:   # the tool "add_city"
+        """Add a city to the favourites."""
+        self.cities.append(city)
+        return self.cities
+
+    def prompt_compare(self) -> str:                   # the prompt "compare"
+        """Compare the weather in the favourite cities."""
+        return f"Compare today's weather in {', '.join(self.cities)}."
+```
+
 The server speaks MCP over stdio, so any MCP client can launch it as a command.
 
 Notes:
@@ -120,7 +141,11 @@ Notes:
   prompt's arguments and description.
 - A tool and a prompt may share a name (`tool_review` and `prompt_review`); two tools,
   or two prompts, may not.
-- Only functions *defined* in a file become tools or prompts; names it imports do not.
+- Only functions and toolbox classes *defined* in a file are used; names it imports are
+  not.
+- A toolbox's inherited, static and class methods count too. A toolbox is re-created
+  on every reload, so its state starts over whenever a file changes. If creating it
+  raises an error, its file counts as failed to load (see below).
 - Sub-folders are scanned too; hidden folders and `__pycache__` are skipped.
 - Files can import each other (`import units`), since the folder is on `sys.path`.
 - If a file fails to import (say, mid-edit with a syntax error), the error is logged to

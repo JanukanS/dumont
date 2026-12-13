@@ -22,7 +22,11 @@ restart the server**: edit the files and the change is live within a second.
   named without the prefix: `tool_add` becomes the tool `add`.
 - Every function **defined** in a file whose name starts with `prompt_` becomes a
   prompt, named without the prefix: `prompt_review` becomes the prompt `review`.
-- Functions without either prefix are ordinary helpers and are not exposed.
+- Every class **defined** in a file whose name ends with `Toolbox` is instantiated
+  once, with no arguments, and its `tool_` and `prompt_` methods become tools and
+  prompts in the same way.
+- Functions and methods without either prefix are ordinary helpers and are not
+  exposed.
 - Functions a file imports from elsewhere are not exposed, even if their names start
   with `tool_` or `prompt_`.
 - `async def` functions work too.
@@ -64,6 +68,33 @@ def prompt_review(code: str, focus: str = "bugs") -> str:
 - Return a string for a single user message. A list of strings sends several
   messages.
 
+## Writing a toolbox
+
+Use a toolbox when tools or prompts need to share state or setup, such as a cache, a
+connection or a running list. All its methods share one instance:
+
+```python
+class NotesToolbox:
+    def __init__(self):
+        self.notes: list[str] = []
+
+    def tool_add_note(self, text: str) -> int:
+        """Save a note and return how many notes there are."""
+        self.notes.append(text)
+        return len(self.notes)
+
+    def prompt_summarize_notes(self) -> str:
+        """Ask for a summary of the saved notes."""
+        return "Summarize these notes:\n" + "\n".join(self.notes)
+```
+
+- The class name must end with `Toolbox`, and `__init__` must take no arguments
+  besides `self`. If `__init__` raises, the whole file counts as failed to load.
+- `self` is not part of the tool's input schema or the prompt's arguments.
+- Inherited, static and class methods with the prefixes count too.
+- A tool or prompt name must still be unique across the whole server, toolboxes
+  included.
+
 ## Changing tools and prompts
 
 - **Add a tool**: define a new `tool_` function in an existing file, or create a new
@@ -88,8 +119,8 @@ import. The folder is on `sys.path`, so `import units` loads `units.py` from it.
   your edit: a broken file keeps serving its **old** code.
 - Code at the top level of a file runs on every reload. Keep it cheap and free of
   side effects; do work inside the tool functions.
-- Module-level state is reset on every reload. Persist anything that must survive in
-  a file or database.
+- Module-level state and toolbox instances are reset on every reload. Persist
+  anything that must survive in a file or database.
 - A function whose parameters cannot be turned into a schema is skipped and logged.
 
 ## Checking your change
