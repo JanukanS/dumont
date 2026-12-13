@@ -78,7 +78,6 @@ def init(servername: Path) -> None:
     hello.write_text(HELLO_TEMPLATE.format(name=name))
     click.echo(f"Created {hello}")
     click.echo(f"Run it with:  dumont {servername}")
-    click.echo(f"Add it to Claude Code with:  claude mcp add {name} -- dumont {servername.resolve()}")
 
 
 if __name__ == "__main__":
