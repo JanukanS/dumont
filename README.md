@@ -2,9 +2,10 @@
 
 Dumont turns a folder of Python files into an [MCP](https://modelcontextprotocol.io) server.
 Every function whose name starts with `tool_` in any `.py` file in the folder becomes a
-tool, named without the prefix (`tool_hello` becomes the tool `hello`). Edit, add or
-delete files while the server runs and the tools update immediately: connected clients
-are told that the tool list changed.
+tool, and every one that starts with `prompt_` becomes a prompt, named without the
+prefix (`tool_hello` becomes the tool `hello`). Edit, add or delete files while the
+server runs and the tools and prompts update immediately: connected clients are told
+that the lists changed.
 
 ## Install
 
@@ -99,26 +100,41 @@ def round_1(x: float) -> float:              # no tool_ prefix: not a tool
     return round(x, 1)
 ```
 
+Functions starting with `prompt_` become prompts: reusable message templates a client
+can offer its user, for example as a slash command. The prompt's arguments come from
+the function's parameters, its description is the function's docstring, and the
+function returns the message text:
+
+```python
+# weather/prompts.py
+def prompt_trip_weather(city: str, days: int = 3) -> str:   # the prompt "trip_weather"
+    """Plan clothing for a trip from the forecast."""
+    return f"Check the {days}-day forecast for {city} and suggest what to pack."
+```
+
 The server speaks MCP over stdio, so any MCP client can launch it as a command.
 
 Notes:
 
-- Type hints and docstrings become each tool's input schema and description.
-- Only functions *defined* in a file become tools; names it imports do not.
+- Type hints and docstrings become each tool's input schema and description, and each
+  prompt's arguments and description.
+- A tool and a prompt may share a name (`tool_review` and `prompt_review`); two tools,
+  or two prompts, may not.
+- Only functions *defined* in a file become tools or prompts; names it imports do not.
 - Sub-folders are scanned too; hidden folders and `__pycache__` are skipped.
 - Files can import each other (`import units`), since the folder is on `sys.path`.
 - If a file fails to import (say, mid-edit with a syntax error), the error is logged to
-  stderr and that file's previous tools stay available until it loads again.
-- If two files define the same tool, the first file in path order wins and the duplicate
-  is logged.
+  stderr and that file's previous tools and prompts stay available until it loads again.
+- If two files define the same tool or prompt, the first file in path order wins and the
+  duplicate is logged.
 - To serve a folder that is itself named `init` or `run`, use `dumont run init`.
 
 ## The `develop-mcp` skill
 
 Every Dumont server also serves an [Agent Skill](https://agentskills.io) named
 `develop-mcp`. It tells an agent how to change the server: where its source folder is,
-how `tool_` functions become tools, and the pitfalls of editing while the server runs.
-With it, you can ask the agent connected to the server to add or change a tool, and it
+how `tool_` and `prompt_` functions become tools and prompts, and the pitfalls of editing while the server runs.
+With it, you can ask the agent connected to the server to add or change a tool or prompt, and it
 can edit the folder itself.
 
 The skill is served with the draft MCP

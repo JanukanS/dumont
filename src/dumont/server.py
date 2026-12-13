@@ -17,7 +17,8 @@ import anyio
 from mcp.server.lowlevel.server import NotificationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.stdio import stdio_server
-from mcp.shared.subscriptions import ToolsListChanged
+from mcp.server.mcpserver.prompts import Prompt
+from mcp.shared.subscriptions import PromptsListChanged, ToolsListChanged
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from watchfiles import awatch
 
@@ -39,19 +40,26 @@ def _is_source_file(path: Path, root: Path) -> bool:
 TOOL_PREFIX = "tool_"
 """Functions whose names start with this prefix become tools."""
 
+PROMPT_PREFIX = "prompt_"
+"""Functions whose names start with this prefix become prompts."""
 
-def discover_functions(module: ModuleType) -> dict[str, Callable[..., Any]]:
-    """Tool functions defined in ``module`` itself, keyed by tool name.
+_KINDS = {"tool": TOOL_PREFIX, "prompt": PROMPT_PREFIX}
 
-    A tool function's name starts with ``tool_``; the tool is named without the
-    prefix, so ``tool_hello`` becomes the tool ``hello``. Functions the module
+Functions = dict[str, Callable[..., Any]]
+
+
+def discover_functions(module: ModuleType, prefix: str = TOOL_PREFIX) -> Functions:
+    """Functions defined in ``module`` itself whose names start with ``prefix``.
+
+    They are keyed by their name without the prefix, so with the default
+    ``tool_`` prefix ``tool_hello`` is keyed ``hello``. Functions the module
     imports from elsewhere are ignored.
     """
     return {
-        name.removeprefix(TOOL_PREFIX): obj
+        name.removeprefix(prefix): obj
         for name, obj in vars(module).items()
-        if name.startswith(TOOL_PREFIX)
-        and len(name) > len(TOOL_PREFIX)
+        if name.startswith(prefix)
+        and len(name) > len(prefix)
         and inspect.isfunction(obj)
         and obj.__module__ == module.__name__
     }
@@ -67,14 +75,16 @@ def dev_skill_enabled() -> bool:
 
 
 class Dumont(MCPServer):
-    """An MCP server whose tools are the ``tool_`` functions in a source folder.
+    """An MCP server whose tools and prompts are functions in a source folder.
 
-    Every ``.py`` file under ``source_dir`` is imported, and each function it
-    defines whose name starts with ``tool_`` becomes a tool, named without the
-    prefix (``tool_hello`` becomes ``hello``). While
-    the server runs, the folder is watched and the tools are rebuilt whenever a
-    file is added, edited or removed; connected clients are told the tool list
-    changed.
+    Every ``.py`` file under ``source_dir`` is imported. Each function it
+    defines whose name starts with ``tool_`` becomes a tool, and each one whose
+    name starts with ``prompt_`` becomes a prompt, named without the prefix
+    (``tool_hello`` becomes the tool ``hello``, ``prompt_review`` the prompt
+    ``review``). A prompt's description is its function's docstring. While the
+    server runs, the folder is watched and the tools and prompts are rebuilt
+    whenever a file is added, edited or removed; connected clients are told
+    the lists changed.
 
     The server also serves the ``develop-mcp`` skill through the MCP skills
     extension (see `dumont.skills`), telling an agent how to change its tools,
@@ -90,10 +100,10 @@ class Dumont(MCPServer):
         if dev_skill_enabled():
             extensions.append(SkillsExtension([develop_mcp_skill(name, self.source_dir)]))
         super().__init__(name=name, extensions=extensions, **kwargs)
-        # Tools last loaded from each file; kept when a file fails to load so a
-        # half-typed edit doesn't make its tools vanish.
-        self._file_tools: dict[Path, dict[str, Callable[..., Any]]] = {}
-        self._tool_names: set[str] = set()
+        # Functions last loaded from each file, by kind ("tool", "prompt"); kept
+        # when a file fails to load so a half-typed edit doesn't make them vanish.
+        self._file_functions: dict[Path, dict[str, Functions]] = {}
+        self._registered: dict[str, set[str]] = {kind: set() for kind in _KINDS}
         # Handshake-era client connections, told about tool changes directly.
         self._connections: weakref.WeakSet[Any] = weakref.WeakSet()
         self.reload()
@@ -112,7 +122,7 @@ class Dumont(MCPServer):
             ):
                 del sys.modules[mod_name]
 
-    def _load_file(self, path: Path) -> dict[str, Callable[..., Any]]:
+    def _load_file(self, path: Path) -> dict[str, Functions]:
         rel = path.relative_to(self.source_dir).with_suffix("")
         mod_name = ".".join((_MODULE_PREFIX, *rel.parts))
         spec = importlib.util.spec_from_file_location(mod_name, path)
@@ -129,55 +139,67 @@ class Dumont(MCPServer):
         except BaseException:
             sys.modules.pop(mod_name, None)
             raise
-        return discover_functions(module)
+        return {kind: discover_functions(module, prefix) for kind, prefix in _KINDS.items()}
 
     def reload(self) -> None:
-        """Re-scan the source folder and replace the tool set."""
+        """Re-scan the source folder and replace the tools and prompts."""
         src = str(self.source_dir)
         if src not in sys.path:
             sys.path.insert(0, src)  # lets source files import each other
         self._purge_modules()
 
         files = self._source_files()
-        new_file_tools: dict[Path, dict[str, Callable[..., Any]]] = {}
+        new_file_functions: dict[Path, dict[str, Functions]] = {}
         for path in files:
             try:
-                new_file_tools[path] = self._load_file(path)
+                new_file_functions[path] = self._load_file(path)
             except (Exception, SystemExit) as exc:  # user code may raise anything
                 rel = path.relative_to(self.source_dir)
                 logger.error("Failed to load %s: %s: %s", rel, type(exc).__name__, exc)
-                if path in self._file_tools:
-                    logger.warning("Keeping previous tools from %s", rel)
-                    new_file_tools[path] = self._file_tools[path]
-        self._file_tools = new_file_tools
+                if path in self._file_functions:
+                    logger.warning("Keeping previous tools and prompts from %s", rel)
+                    new_file_functions[path] = self._file_functions[path]
+        self._file_functions = new_file_functions
 
-        tools: dict[str, Callable[..., Any]] = {}
-        for path, funcs in new_file_tools.items():
-            for name, fn in funcs.items():
-                if name in tools:
+        for kind in _KINDS:
+            self._register(kind, new_file_functions, len(files))
+
+    def _register(self, kind: str, file_functions: dict[Path, dict[str, Functions]], n_files: int) -> None:
+        """Replace the registered functions of ``kind`` with those in ``file_functions``."""
+        funcs: Functions = {}
+        for path, by_kind in file_functions.items():
+            for name, fn in by_kind[kind].items():
+                if name in funcs:
                     logger.warning(
-                        "Duplicate tool %r in %s ignored", name, path.relative_to(self.source_dir)
+                        "Duplicate %s %r in %s ignored", kind, name, path.relative_to(self.source_dir)
                     )
                     continue
-                tools[name] = fn
+                funcs[name] = fn
 
-        old_names = set(self._tool_names)
+        old_names = self._registered[kind]
         for name in old_names:
-            self.remove_tool(name)
+            if kind == "tool":
+                self.remove_tool(name)
+            else:
+                self.remove_prompt(name)
         registered: set[str] = set()
-        for name, fn in tools.items():
+        for name, fn in funcs.items():
             try:
-                self.add_tool(fn, name=name)
+                if kind == "tool":
+                    self.add_tool(fn, name=name)
+                else:
+                    self.add_prompt(Prompt.from_function(fn, name=name, description=inspect.getdoc(fn)))
                 registered.add(name)
             except Exception as exc:  # e.g. unsupported annotations
-                logger.error("Cannot register tool %r: %s", name, exc)
-        self._tool_names = registered
+                logger.error("Cannot register %s %r: %s", kind, name, exc)
+        self._registered[kind] = registered
 
         added, removed = registered - old_names, old_names - registered
         logger.info(
-            "Loaded %d tool(s) from %d file(s)%s%s",
+            "Loaded %d %s(s) from %d file(s)%s%s",
             len(registered),
-            len(files),
+            kind,
+            n_files,
             f"; added: {', '.join(sorted(added))}" if added else "",
             f"; removed: {', '.join(sorted(removed))}" if removed else "",
         )
@@ -199,13 +221,23 @@ class Dumont(MCPServer):
         self._track(ctx)
         return await super()._handle_call_tool(ctx, params)
 
+    async def _handle_list_prompts(self, ctx, params):  # type: ignore[override]
+        self._track(ctx)
+        return await super()._handle_list_prompts(ctx, params)
+
+    async def _handle_get_prompt(self, ctx, params):  # type: ignore[override]
+        self._track(ctx)
+        return await super()._handle_get_prompt(ctx, params)
+
     async def notify_tools_changed(self) -> None:
-        """Tell connected clients that the tool list changed."""
+        """Tell connected clients that the tool and prompt lists changed."""
         # 2026-07-28+ clients receive it on their subscriptions/listen stream.
         await self._subscriptions.publish(ToolsListChanged())
-        # Older clients get a plain notification (best effort, never raises).
+        await self._subscriptions.publish(PromptsListChanged())
+        # Older clients get plain notifications (best effort, never raises).
         for connection in list(self._connections):
             await connection.send_tool_list_changed()
+            await connection.send_prompt_list_changed()
 
     async def watch(self) -> None:
         """Watch the source folder and reload on every change. Runs forever."""
@@ -227,7 +259,7 @@ class Dumont(MCPServer):
     async def run_stdio_async(self) -> None:
         """Serve over stdio while watching the source folder for changes."""
         server = self._lowlevel_server
-        init_options = server.create_initialization_options(NotificationOptions(tools_changed=True))
+        init_options = server.create_initialization_options(NotificationOptions(tools_changed=True, prompts_changed=True))
         async with stdio_server() as (read_stream, write_stream), anyio.create_task_group() as tg:
             tg.start_soon(self.watch)
             await server.run(read_stream, write_stream, init_options)
