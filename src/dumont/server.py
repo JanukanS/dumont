@@ -20,6 +20,8 @@ from mcp.shared.subscriptions import ToolsListChanged
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from watchfiles import awatch
 
+from dumont.skills import SkillsExtension, develop_mcp_skill
+
 logger = logging.getLogger("dumont")
 
 _MODULE_PREFIX = "_dumont_src"
@@ -63,13 +65,18 @@ class Dumont(MCPServer):
     the server runs, the folder is watched and the tools are rebuilt whenever a
     file is added, edited or removed; connected clients are told the tool list
     changed.
+
+    The server also serves the ``develop-mcp`` skill through the MCP skills
+    extension (see `dumont.skills`), telling an agent how to change its tools.
     """
 
     def __init__(self, source_dir: str | Path, name: str | None = None, **kwargs: Any) -> None:
         self.source_dir = Path(source_dir).resolve()
         if not self.source_dir.is_dir():
             raise NotADirectoryError(f"Not a directory: {self.source_dir}")
-        super().__init__(name=name or self.source_dir.name, **kwargs)
+        name = name or self.source_dir.name
+        extensions = [*kwargs.pop("extensions", ()), SkillsExtension([develop_mcp_skill(name, self.source_dir)])]
+        super().__init__(name=name, extensions=extensions, **kwargs)
         # Tools last loaded from each file; kept when a file fails to load so a
         # half-typed edit doesn't make its tools vanish.
         self._file_tools: dict[Path, dict[str, Callable[..., Any]]] = {}

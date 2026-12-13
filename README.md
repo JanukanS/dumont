@@ -113,6 +113,23 @@ Notes:
   is logged.
 - To serve a folder that is itself named `init` or `run`, use `dumont run init`.
 
+## The `develop-mcp` skill
+
+Every Dumont server also serves an [Agent Skill](https://agentskills.io) named
+`develop-mcp`. It tells an agent how to change the server: where its source folder is,
+how `tool_` functions become tools, and the pitfalls of editing while the server runs.
+With it, you can ask the agent connected to the server to add or change a tool, and it
+can edit the folder itself.
+
+The skill is served with the draft MCP
+[skills extension](https://modelcontextprotocol.io/extensions/skills/overview)
+(`io.modelcontextprotocol/skills`, SEP-2640):
+
+- Its text is the resource `skill://develop-mcp/SKILL.md`, filled in with the server's
+  name and folder. Any client that supports resources can list and read it.
+- Clients that support the extension also find it through `skills/list` and
+  `skills/get`.
+
 ## Use as a library
 
 ```python
