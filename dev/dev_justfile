@@ -1,0 +1,9 @@
+# Pull the latest commits of dumont from the branch recorded in pyproject.toml
+update:
+    uv lock --upgrade-package dumont
+    uv sync
+
+# Create the folder NAME with a starter dumont MCP server and register it in this project's .mcp.json
+init NAME:
+    uv run dumont init {{NAME}}
+    claude mcp add --scope project {{NAME}} -- uv run --directory "{{justfile_directory()}}" dumont "{{justfile_directory()}}/{{NAME}}"
