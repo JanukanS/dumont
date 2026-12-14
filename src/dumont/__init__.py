@@ -3,6 +3,6 @@
 .. include:: ../../README.md
 """
 
-from dumont.server import Dumont, discover_functions, serve
+from dumont.server import Dumont, discover_functions, discover_methods, discover_toolboxes, serve
 
-__all__ = ["Dumont", "discover_functions", "serve"]
+__all__ = ["Dumont", "discover_functions", "discover_methods", "discover_toolboxes", "serve"]

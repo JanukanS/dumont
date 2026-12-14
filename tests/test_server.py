@@ -112,3 +112,74 @@ def test_prompts_reload(src):
     f.unlink()
     server.reload()
     assert prompts(server) == {}
+
+
+def test_toolbox_methods_become_tools_and_prompts(src):
+    (src / "box.py").write_text(
+        "class BaseToolbox:\n"  # defined here and not abstract: also a toolbox
+        "    def tool_shared(self) -> str:\n        return 'shared'\n"
+        "class CounterToolbox(BaseToolbox):\n"
+        "    def __init__(self):\n        self.count = 0\n"
+        "    def tool_increment(self, by: int = 1) -> int:\n"
+        "        '''Add to the counter.'''\n"
+        "        self.count += by\n        return self.count\n"
+        "    def prompt_status(self) -> str:\n"
+        "        '''Report the counter.'''\n"
+        "        return f'The counter is {self.count}'\n"
+        "    @staticmethod\n"
+        "    def tool_double(x: int) -> int:\n        return 2 * x\n"
+        "    def helper(self):\n        pass\n"
+        "class Toolbox:\n"  # the bare suffix is not a toolbox
+        "    def tool_bare(self):\n        pass\n"
+        "class NotAToolboxHelper:\n"
+        "    def tool_hidden(self):\n        pass\n"
+    )
+    server = Dumont(src)
+    assert tool_names(server) == ["double", "increment", "shared"]
+    assert list(prompts(server)) == ["status"]
+    assert prompts(server)["status"].description == "Report the counter."
+
+    # Methods share one instance, so state persists between calls.
+    anyio.run(server.call_tool, "increment", {"by": 2})
+    anyio.run(server.call_tool, "increment", {})
+    result = anyio.run(server.get_prompt, "status", {})
+    assert result.messages[0].content.text == "The counter is 3"
+
+    # A reload makes a fresh instance.
+    server.reload()
+    result = anyio.run(server.get_prompt, "status", {})
+    assert result.messages[0].content.text == "The counter is 0"
+
+
+def test_toolbox_imported_from_another_file_is_not_instantiated_twice(src):
+    (src / "a.py").write_text(
+        "class GreetToolbox:\n    def tool_greet(self) -> str:\n        return 'hi'\n"
+    )
+    (src / "b.py").write_text("from a import GreetToolbox\n")
+    server = Dumont(src)
+    assert tool_names(server) == ["greet"]
+
+
+def test_toolbox_that_fails_to_construct_keeps_previous_tools(src):
+    f = src / "box.py"
+    f.write_text("class OkToolbox:\n    def tool_one(self) -> int:\n        return 1\n")
+    server = Dumont(src)
+    assert tool_names(server) == ["one"]
+
+    f.write_text(
+        "class OkToolbox:\n"
+        "    def __init__(self, needed):\n        pass\n"
+        "    def tool_two(self) -> int:\n        return 2\n"
+    )
+    server.reload()
+    assert tool_names(server) == ["one"]
+
+
+def test_toolbox_and_function_with_same_tool_name(src):
+    (src / "a.py").write_text(
+        "def tool_ping() -> str:\n    return 'function'\n"
+        "class PingToolbox:\n    def tool_ping(self) -> str:\n        return 'method'\n"
+    )
+    server = Dumont(src)
+    assert tool_names(server) == ["ping"]
+    assert "function" in str(anyio.run(server.call_tool, "ping", {}))
